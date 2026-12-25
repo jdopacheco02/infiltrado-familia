@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <title>O Infiltrado — TV</title>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; padding: 30px; min-height: 100vh;
+      background: #0f172a; color: #f8fafc;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center;
+    }
+    h1 { font-size: 3rem; margin: 0 0 10px; color: #38bdf8; }
+    h2 { font-size: 2rem; margin: 10px 0 20px; }
+    .card {
+      background: #1e293b; border-radius: 20px; padding: 30px;
+      width: 100%; max-width: 1000px; box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px; margin-top: 20px;
+    }
+    .pill {
+      background: #334155; padding: 18px; border-radius: 14px; font-size: 1.5rem; font-weight: bold;
+    }
+    .pill.ok { background: #15803d; }
+    .pill.dead { opacity: 0.35; text-decoration: line-through; }
+    .pergunta-box {
+      background: #0284c7; padding: 24px; border-radius: 16px;
+      font-size: 2.2rem; font-weight: 700; margin-bottom: 24px;
+    }
+    .resposta-card {
+      background: #334155; padding: 20px; border-radius: 14px; text-align: left;
+    }
+    .resposta-nome { font-size: 1.1rem; color: #38bdf8; font-weight: bold; margin-bottom: 6px; }
+    .resposta-texto { font-size: 1.7rem; }
+    .countdown {
+      font-size: 5rem; font-weight: 900; color: #facc15; margin: 10px 0;
+    }
+    .btn {
+      background: #22c55e; color: #052e16; border: none; border-radius: 14px;
+      padding: 18px 36px; font-size: 1.6rem; font-weight: 800; cursor: pointer; margin-top: 24px;
+    }
+    .btn:hover { filter: brightness(1.1); }
+    .btn-sec { background: #64748b; color: #fff; }
+    .voto-row {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #334155; padding: 14px 24px; border-radius: 12px;
+      margin: 10px 0; font-size: 1.6rem;
+    }
+    .badge { padding: 8px 18px; border-radius: 999px; font-weight: bold; font-size: 1.3rem; }
+    .badge-red { background: #dc2626; }
+    .badge-green { background: #16a34a; }
+    .badge-yellow { background: #ca8a04; }
+    .info-url { font-size: 1.3rem; color: #94a3b8; margin-bottom: 20px; }
+  </style>
+</head>
+<body>
+  <h1>🕵️ O INFILTRADO</h1>
+  <div id="conteudo" class="card">A ligar ao servidor...</div>
+
+  <script>
+    const socket = io();
+    let countdownAtual = 5;
+    let ultimoEstado = null;
+
+    socket.on("connect", () => socket.emit("ligar_tv"));
+    socket.on("erro", (d) => alert(d.msg));
+    socket.on("contagem", (d) => {
+      countdownAtual = d.segundos;
+      const el = document.getElementById("timer-lock");
+      if (el) el.textContent = countdownAtual;
+    });
+    socket.on("estado_tv", (st) => {
+      ultimoEstado = st;
+      render(st);
+    });
+
+    function render(st) {
+      const box = document.getElementById("conteudo");
+
+      if (st.fase === "LOBBY") {
+        const players = st.jogadores.map(p => `<div class="pill">${p.nome}</div>`).join("");
+        box.innerHTML = `
+          <div class="info-url">Nos telemóveis, abram: <strong>http://${location.host}</strong></div>
+          <h2>Jogadores na sala (${st.jogadores.length})</h2>
+          <div class="grid">${players || '<p style="color:#94a3b8;font-size:1.3rem">À espera que os jogadores entrem...</p>'}</div>
+          <button class="btn" onclick="socket.emit('comecar_jogo')">COMEÇAR JOGO</button>
+        `;
+      } else if (st.fase === "RESPOSTAS") {
+        const players = st.jogadores.map(p => {
+          const cls = !p.vivo ? "pill dead" : (p.respondeu ? "pill ok" : "pill");
+          const status = !p.vivo ? " (Eliminado)" : (p.respondeu ? " ✓" : " ...");
+          return `<div class="${cls}">${p.nome}${status}</div>`;
+        }).join("");
+        box.innerHTML = `
+          <h2>Ronda ${st.ronda} — Olhem para os telemóveis!</h2>
+          <p style="font-size:1.4rem;color:#cbd5e1">Cada um está a responder secretamente.</p>
+          <div class="grid">${players}</div>
+        `;
+      } else if (st.fase === "BLOQUEIO" || st.fase === "VOTACAO") {
+        const resps = st.respostas.map(r => `
+          <div class="resposta-card">
+            <div class="resposta-nome">${r.nome}</div>
+            <div class="resposta-texto">${r.texto}</div>
+          </div>
+        `).join("");
+        const banner = st.fase === "BLOQUEIO"
+          ? `<div class="countdown" id="timer-lock">${countdownAtual}</div><p style="font-size:1.5rem;color:#facc15;font-weight:bold">Votação trancada! Leiam as respostas...</p>`
+          : `<p style="font-size:1.8rem;color:#4ade80;font-weight:bold">🗳️ VOTEM AGORA NOS TELEMÓVEIS!</p>`;
+        const statusVotos = st.jogadores.filter(p => p.vivo).map(p =>
+          `<div class="pill ${p.votou ? 'ok' : ''}">${p.nome}${p.votou ? ' ✓' : ''}</div>`
+        ).join("");
+        box.innerHTML = `
+          <div class="pergunta-box">${st.pergunta}</div>
+          <div class="grid">${resps}</div>
+          ${banner}
+          <div class="grid" style="margin-top:16px">${statusVotos}</div>
+        `;
+      } else if (st.fase === "RESULTADO") {
+        const r = st.resultado;
+        const linhas = r.tabela_votos.map(v => `
+          <div class="voto-row">
+            <span>${v.nome}</span>
+            <span class="badge ${v.votos > 0 ? 'badge-yellow' : ''}">${v.votos} voto${v.votos === 1 ? '' : 's'}</span>
+          </div>
+        `).join("");
+        const veredito = r.empate
+          ? `<h2>🤝 Empate! Ninguém foi eliminado.</h2>`
+          : `<h2>${r.eliminado} foi eliminado(a)... <span class="badge badge-green">ERA INOCENTE!</span></h2>`;
+        box.innerHTML = `
+          <div class="pergunta-box">${st.pergunta}</div>
+          ${veredito}
+          <div style="max-width:600px;margin:0 auto">${linhas}</div>
+          <button class="btn" onclick="socket.emit('proxima_ronda')">PRÓXIMA RONDA</button>
+        `;
+      } else if (st.fase === "FIM") {
+        const r = st.resultado;
+        const linhas = r.tabela_votos.map(v => `
+          <div class="voto-row">
+            <span>${v.nome}</span>
+            <span class="badge">${v.votos} voto${v.votos === 1 ? '' : 's'}</span>
+          </div>
+        `).join("");
+        const msg = st.vencedor === "FAMILIA"
+          ? `<h2 style="color:#4ade80;font-size:2.6rem">🎉 A FAMÍLIA GANHOU!</h2><p style="font-size:1.8rem"><strong>${r.eliminado}</strong> era o IMPOSTOR!</p>`
+          : `<h2 style="color:#f87171;font-size:2.6rem">😈 O IMPOSTOR GANHOU!</h2><p style="font-size:1.8rem">O impostor era <strong>${r.impostor_nome}</strong>!</p>`;
+        box.innerHTML = `
+          <div class="pergunta-box">${st.pergunta}</div>
+          ${msg}
+          <div style="max-width:600px;margin:0 auto">${linhas}</div>
+          <button class="btn" onclick="socket.emit('reiniciar')">JOGAR OUTRA VEZ</button>
+        `;
+      }
+    }
+  </script>
+</body>
+</html>

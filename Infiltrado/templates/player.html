@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>O Infiltrado</title>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; padding: 20px; min-height: 100vh;
+      background: #0f172a; color: #f8fafc;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center;
+    }
+    .wrap { width: 100%; max-width: 440px; }
+    h1 { font-size: 2rem; color: #38bdf8; margin: 0 0 18px; }
+    .box {
+      background: #1e293b; padding: 24px; border-radius: 18px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+    }
+    .pergunta {
+      font-size: 1.65rem; font-weight: 700; line-height: 1.35;
+      background: #0284c7; padding: 20px; border-radius: 14px; margin-bottom: 18px;
+    }
+    .impostor-box {
+      background: #991b1b; padding: 20px; border-radius: 14px; margin-bottom: 18px;
+    }
+    .impostor-box .titulo { font-size: 1.8rem; font-weight: 900; color: #fecaca; margin-bottom: 8px; }
+    .impostor-box .pista { font-size: 1.4rem; color: #fff; }
+    input, textarea {
+      width: 100%; padding: 16px; font-size: 1.3rem; border-radius: 12px;
+      border: 2px solid #475569; background: #0f172a; color: #fff; margin-bottom: 14px;
+    }
+    button {
+      width: 100%; min-height: 64px; padding: 16px; font-size: 1.35rem; font-weight: 800;
+      border: none; border-radius: 14px; background: #22c55e; color: #052e16;
+      cursor: pointer; margin-bottom: 12px;
+    }
+    button:disabled { background: #475569; color: #cbd5e1; cursor: not-allowed; }
+    .btn-voto { background: #334155; color: #fff; border: 2px solid #64748b; }
+    .btn-voto:active { background: #ef4444; }
+    .erro { color: #f87171; font-size: 1.1rem; margin-top: 8px; min-height: 1.4em; }
+    .timer { font-size: 4rem; font-weight: 900; color: #facc15; margin: 10px 0; }
+    .msg { font-size: 1.4rem; color: #cbd5e1; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🕵️ O Infiltrado</h1>
+    <div id="app" class="box">
+      <p class="msg">Escreve o teu nome para entrar:</p>
+      <input id="nome" type="text" placeholder="Ex.: Mãe, Pai, João..." maxlength="20" autocomplete="off">
+      <button onclick="entrar()">ENTRAR</button>
+      <div id="erro" class="erro"></div>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    let timerVal = 5;
+
+    socket.on("erro", (d) => {
+      const el = document.getElementById("erro");
+      if (el) el.textContent = d.msg;
+    });
+
+    socket.on("contagem", (d) => {
+      timerVal = d.segundos;
+      const el = document.getElementById("timer-p");
+      if (el) el.textContent = timerVal;
+    });
+
+    socket.on("estado_jogador", (st) => {
+      render(st);
+    });
+
+    function entrar() {
+      const nome = document.getElementById("nome").value.trim();
+      if (!nome) return;
+      socket.emit("entrar", { nome });
+    }
+
+    function enviarResposta() {
+      const txt = document.getElementById("resp").value.trim();
+      if (!txt) return;
+      socket.emit("enviar_resposta", { texto: txt });
+    }
+
+    function votar(id) {
+      socket.emit("enviar_voto", { alvo: id });
+    }
+
+    function render(st) {
+      const app = document.getElementById("app");
+
+      if (st.fase === "LOBBY") {
+        app.innerHTML = `
+          <p class="msg" style="font-size:1.6rem;color:#4ade80;font-weight:bold">Olá, ${st.nome}! ✓</p>
+          <p class="msg">Olha para a TV e espera que o jogo comece.</p>
+        `;
+      } else if (!st.vivo && st.fase !== "FIM") {
+        app.innerHTML = `
+          <p class="msg" style="font-size:1.6rem;color:#f87171;font-weight:bold">Foste eliminado(a).</p>
+          <p class="msg">Acompanha o resto da partida na TV.</p>
+        `;
+      } else if (st.fase === "RESPOSTAS") {
+        if (st.ja_respondeu) {
+          app.innerHTML = `
+            <p class="msg" style="font-size:1.6rem;color:#4ade80;font-weight:bold">Resposta enviada! ✓</p>
+            <p class="msg">Espera pelos outros e olha para a TV.</p>
+          `;
+        } else if (!document.getElementById("resp")) {
+          const topo = st.papel === "IMPOSTOR"
+            ? `<div class="impostor-box"><div class="titulo">ÉS O IMPOSTOR!</div><div class="pista">Pista: <strong>${st.texto}</strong></div></div>`
+            : `<div class="pergunta">${st.texto}</div>`;
+          app.innerHTML = `
+            ${topo}
+            <textarea id="resp" rows="3" placeholder="Escreve a tua resposta aqui..." maxlength="120"></textarea>
+            <button onclick="enviarResposta()">ENVIAR RESPOSTA</button>
+          `;
+        } else {
+          const topo = st.papel === "IMPOSTOR"
+            ? `<div class="impostor-box"><div class="titulo">ÉS O IMPOSTOR!</div><div class="pista">Pista: <strong>${st.texto}</strong></div></div>`
+            : `<div class="pergunta">${st.texto}</div>`;
+          app.innerHTML = `
+            ${topo}
+            <textarea id="resp" rows="3" placeholder="Escreve a tua resposta aqui..." maxlength="120"></textarea>
+            <button onclick="enviarResposta()">ENVIAR RESPOSTA</button>
+          `;
+        }
+      } else if (st.fase === "BLOQUEIO") {
+        app.innerHTML = `
+          <p class="msg">Olha para a TV e lê as respostas!</p>
+          <div class="timer" id="timer-p">${timerVal}</div>
+          <p class="msg" style="color:#facc15;font-weight:bold">Votação trancada...</p>
+          <button disabled>AGUARDA...</button>
+        `;
+      } else if (st.fase === "VOTACAO") {
+        if (st.ja_votou) {
+          app.innerHTML = `
+            <p class="msg" style="font-size:1.6rem;color:#4ade80;font-weight:bold">Voto registado! ✓</p>
+            <p class="msg">Espera pelo resultado na TV.</p>
+          `;
+        } else {
+          const botoes = st.alvos.map(a =>
+            `<button class="btn-voto" onclick="votar('${a.id}')">${a.nome}</button>`
+          ).join("");
+          app.innerHTML = `
+            <p class="msg" style="margin-bottom:16px;font-weight:bold">Quem é o impostor?</p>
+            ${botoes}
+          `;
+        }
+      } else if (st.fase === "RESULTADO") {
+        app.innerHTML = `
+          <p class="msg" style="font-size:1.5rem;font-weight:bold">Olhem para a TV!</p>
+          <p class="msg">A aguardar a próxima ronda...</p>
+        `;
+      } else if (st.fase === "FIM") {
+        const msg = st.vencedor === "FAMILIA"
+          ? "🎉 A família ganhou!"
+          : "😈 O impostor ganhou!";
+        app.innerHTML = `
+          <p class="msg" style="font-size:1.8rem;font-weight:bold">${msg}</p>
+          <p class="msg">Olhem para a TV para ver os resultados.</p>
+        `;
+      }
+    }
+  </script>
+</body>
+</html>
